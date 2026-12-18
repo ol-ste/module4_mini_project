@@ -1,0 +1,1 @@
+#define MAX_ADC_VALUE 4095U
