@@ -1,13 +1,13 @@
-
 #include "dl/adc_input.h"
 
-extern "C" void Error_Handler(void);
+#define ADC_MAX_VALUE 4095u
+#define VREFINT_CAL   (*(const uint16_t *)0x1FFF7A2A)
 
-AdcInput::AdcInput(ADC_HandleTypeDef *hadc_value,
-                   uint32_t           adc_channel_value,
+AdcInput::AdcInput(volatile uint16_t *dma_buffer_value,
+                   uint8_t            buffer_index_value,
                    GPIO_TypeDef      *port_value,
                    uint16_t           pin_value)
-    : hadc(hadc_value), adc_channel(adc_channel_value), port(port_value), pin(pin_value) {}
+    : dma_buffer(dma_buffer_value), buffer_index(buffer_index_value), port(port_value), pin(pin_value) {}
 
 void AdcInput::init() {
     GPIO_InitTypeDef gpio = {};
@@ -20,18 +20,12 @@ void AdcInput::init() {
 }
 
 uint32_t AdcInput::read_value() {
-    ADC_ChannelConfTypeDef ch = {};
-    ch.Channel                = adc_channel;
-    ch.Rank                   = 1;
-    ch.SamplingTime           = ADC_SAMPLETIME_84CYCLES;
-    HAL_ADC_ConfigChannel(hadc, &ch);
-    HAL_ADC_Start(hadc);
+    uint32_t raw_value  = dma_buffer[buffer_index];
+    uint32_t vref_value = dma_buffer[2];
 
-    HAL_ADC_PollForConversion(hadc, 10);
+    if (vref_value == 0u) {
+        return 0u;
+    }
 
-    uint32_t value = HAL_ADC_GetValue(hadc);
-
-    HAL_ADC_Stop(hadc);
-
-    return value;
+    return (raw_value * VREFINT_CAL) / vref_value;
 }

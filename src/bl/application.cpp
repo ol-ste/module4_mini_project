@@ -25,11 +25,14 @@
 UART_HandleTypeDef huart2;
 DMA_HandleTypeDef  hdma_uart2_tx;
 
+static ADC_HandleTypeDef hadc1;
+static DMA_HandleTypeDef hdma_adc1;
+static volatile uint16_t adc_dma_buffer[3];
+
 static UartOutput uart2_output(&huart2, &hdma_uart2_tx);
 static Logger     logger(&uart2_output);
 
-static EventQueue        event_queue;
-static ADC_HandleTypeDef hadc1;
+static EventQueue event_queue;
 
 static TIM_HandleTypeDef thermal_decoys_htim;
 static Button            thermal_decoys_trg(THERMAL_DECOY_TRG_PORT, THERMAL_DECOY_TRG_PIN, 1, THERMAL_DECOY_TRG_IRQN);
@@ -41,18 +44,15 @@ static Button               combat_mode_trg(COMBAT_MODE_TRG_PORT, COMBAT_MODE_TR
 static Led                  combat_mode_action_indicator(GREEN_LED_PORT, GREEN_LED_PIN);
 static CombatModeController combat_mode_ctrl(&combat_mode_trg, &combat_mode_action_indicator, &event_queue, &logger);
 
-static ADC_HandleTypeDef        *thread_detection_adc = &hadc1;
-static AdcInput                  thread_detection_sensor(thread_detection_adc,
-                                                         ADC_CHANNEL_3,
-                                                         THREAD_DETECTION_SENSOR_PORT,
-                                                         THREAD_DETECTION_SENSOR_PIN);
-static Led                       low_thread_action_indicator(YELLOW_LED_PORT, YELLOW_LED_PIN);
-static Led                       high_thread_action_indicator(RED_LED_PORT, RED_LED_PIN);
+static ADC_HandleTypeDef *thread_detection_adc = &hadc1;
+static AdcInput thread_detection_sensor(adc_dma_buffer, 0, THREAD_DETECTION_SENSOR_PORT, THREAD_DETECTION_SENSOR_PIN);
+static Led      low_thread_action_indicator(YELLOW_LED_PORT, YELLOW_LED_PIN);
+static Led      high_thread_action_indicator(RED_LED_PORT, RED_LED_PIN);
 static ThreadDetectionController thread_detection_ctrl(
     &thread_detection_sensor, &low_thread_action_indicator, &high_thread_action_indicator, &event_queue, &logger);
 
 static TIM_HandleTypeDef pwm_htim;
-static AdcInput          engine_sensor(&hadc1, ADC_CHANNEL_8, ENGINE_SENSOR_PORT, ENGINE_SENSOR_PIN);
+static AdcInput          engine_sensor(adc_dma_buffer, 1, ENGINE_SENSOR_PORT, ENGINE_SENSOR_PIN);
 static PwmOutput         engine_output(&pwm_htim, TIM_CHANNEL_2, ENGINE_PORT, ENGINE_PIN, GPIO_AF1_TIM2);
 static EngineController  engine_ctrl(&engine_sensor, &engine_output);
 
@@ -84,22 +84,67 @@ static void usb_2_ttl_init() {
     HAL_GPIO_Init(USB_2_TTL_PORT, &g);
 }
 
-static void adc_init(void) {
+static void add_channel(uint32_t channel, uint32_t rank) {
+    ADC_ChannelConfTypeDef c = {};
+
+    c.Channel      = channel;
+    c.Rank         = rank;
+    c.SamplingTime = ADC_SAMPLETIME_480CYCLES;
+
+    if (HAL_ADC_ConfigChannel(&hadc1, &c) != HAL_OK) {
+        Error_Handler();
+    }
+}
+
+static void adc_init() {
     __HAL_RCC_ADC1_CLK_ENABLE();
 
     hadc1.Instance                   = ADC1;
     hadc1.Init.ClockPrescaler        = ADC_CLOCK_SYNC_PCLK_DIV4;
     hadc1.Init.Resolution            = ADC_RESOLUTION_12B;
-    hadc1.Init.ScanConvMode          = DISABLE;
-    hadc1.Init.ContinuousConvMode    = DISABLE;
-    hadc1.Init.ExternalTrigConvEdge  = ADC_EXTERNALTRIGCONVEDGE_RISING;
-    hadc1.Init.ExternalTrigConv      = ADC_SOFTWARE_START;
     hadc1.Init.DataAlign             = ADC_DATAALIGN_RIGHT;
-    hadc1.Init.NbrOfConversion       = 1;
-    hadc1.Init.DMAContinuousRequests = DISABLE;
-    hadc1.Init.EOCSelection          = ADC_EOC_SINGLE_CONV;
+    hadc1.Init.ScanConvMode          = ENABLE;
+    hadc1.Init.ContinuousConvMode    = ENABLE;
+    hadc1.Init.DiscontinuousConvMode = DISABLE;
+    hadc1.Init.ExternalTrigConvEdge  = ADC_EXTERNALTRIGCONVEDGE_NONE;
+    hadc1.Init.ExternalTrigConv      = ADC_SOFTWARE_START;
+    hadc1.Init.NbrOfConversion       = 3;
+    hadc1.Init.DMAContinuousRequests = ENABLE;
+    hadc1.Init.EOCSelection          = ADC_EOC_SEQ_CONV;
 
     if (HAL_ADC_Init(&hadc1) != HAL_OK) {
+        Error_Handler();
+    }
+
+    add_channel(ADC_CHANNEL_3, 1);
+    add_channel(ADC_CHANNEL_8, 2);
+    add_channel(ADC_CHANNEL_VREFINT, 3);
+}
+
+static void adc_dma_init() {
+    __HAL_RCC_DMA2_CLK_ENABLE();
+
+    hdma_adc1.Instance                 = DMA2_Stream0;
+    hdma_adc1.Init.Channel             = DMA_CHANNEL_0;
+    hdma_adc1.Init.Direction           = DMA_PERIPH_TO_MEMORY;
+    hdma_adc1.Init.PeriphInc           = DMA_PINC_DISABLE;
+    hdma_adc1.Init.MemInc              = DMA_MINC_ENABLE;
+    hdma_adc1.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
+    hdma_adc1.Init.MemDataAlignment    = DMA_MDATAALIGN_HALFWORD;
+    hdma_adc1.Init.Mode                = DMA_CIRCULAR;
+    hdma_adc1.Init.Priority            = DMA_PRIORITY_HIGH;
+    hdma_adc1.Init.FIFOMode            = DMA_FIFOMODE_DISABLE;
+
+    if (HAL_DMA_Init(&hdma_adc1) != HAL_OK) {
+        Error_Handler();
+    }
+
+    __HAL_LINKDMA(&hadc1, DMA_Handle, hdma_adc1);
+
+    HAL_NVIC_SetPriority(DMA2_Stream0_IRQn, 1, 0);
+    HAL_NVIC_EnableIRQ(DMA2_Stream0_IRQn);
+
+    if (HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adc_dma_buffer, 3) != HAL_OK) {
         Error_Handler();
     }
 }
@@ -189,6 +234,9 @@ void USART2_IRQHandler(void) {
 void DMA1_Stream6_IRQHandler(void) {
     HAL_DMA_IRQHandler(&hdma_uart2_tx);
 }
+void DMA2_Stream0_IRQHandler(void) {
+    HAL_DMA_IRQHandler(&hdma_adc1);
+}
 
 // ======================= HAL callbacks =======================
 
@@ -227,8 +275,9 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart) {
 
 void application_init() {
     clocks_init();
-    timers_init();
     adc_init();
+    adc_dma_init();
+    timers_init();
     usb_2_ttl_init();
     uart2_dma_init();
 
