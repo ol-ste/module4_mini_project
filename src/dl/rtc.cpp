@@ -96,7 +96,6 @@ bool Rtc::request_time() {
     }
 
     read_pending = true;
-    read_ready   = false;
 
     if (!i2c_reg_read(RTC_ADDR, 0x00, rx_buffer, sizeof(rx_buffer))) {
         read_pending = false;
@@ -159,7 +158,6 @@ void Rtc::on_write_complete() {
 
 void Rtc::on_read_error() {
     read_pending = false;
-    read_ready   = false;
 
     i2c_state = I2C_ERROR;
 }
