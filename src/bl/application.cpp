@@ -16,11 +16,15 @@
 #include "dl/led.h"
 #include "dl/pwn_output.h"
 #include "dl/relay.h"
+#include "dl/rtc.h"
 #include "dl/uart_output.h"
 
 #include "stm32f4xx_hal.h"
 
 #include <stdio.h>
+
+static I2C_HandleTypeDef hi2c1;
+static Rtc               rtc(&hi2c1);
 
 UART_HandleTypeDef huart2;
 DMA_HandleTypeDef  hdma_uart2_tx;
@@ -30,7 +34,7 @@ static DMA_HandleTypeDef hdma_adc1;
 static volatile uint16_t adc_dma_buffer[3];
 
 static UartOutput uart2_output(&huart2, &hdma_uart2_tx);
-static Logger     logger(&uart2_output);
+static Logger     logger(&uart2_output, &rtc);
 
 static EventQueue event_queue;
 
@@ -153,6 +157,7 @@ static void uart2_dma_init(void) {
     __HAL_RCC_USART2_CLK_ENABLE();
     __HAL_RCC_DMA1_CLK_ENABLE();
 
+    rtc.init();
     uart2_output.init(USART2, DMA1_Stream6, DMA_CHANNEL_4, DMA1_Stream6_IRQn);
 }
 
@@ -237,6 +242,12 @@ void DMA1_Stream6_IRQHandler(void) {
 void DMA2_Stream0_IRQHandler(void) {
     HAL_DMA_IRQHandler(&hdma_adc1);
 }
+void I2C1_ER_IRQHandler(void) {
+    HAL_I2C_ER_IRQHandler(&hi2c1);
+}
+void I2C1_EV_IRQHandler(void) {
+    HAL_I2C_EV_IRQHandler(&hi2c1);
+}
 
 // ======================= HAL callbacks =======================
 
@@ -286,6 +297,11 @@ void application_init() {
     thread_detection_ctrl.init();
     engine_ctrl.init();
     cannon_ctrl.init();
+
+    // RtcTime initial_time = {2026, 12, 19, 00, 49, 30};
+    // if (!rtc.set_time(&initial_time)) {
+    //     Error_Handler();
+    // }
 }
 
 bool application_has_pending_events() {

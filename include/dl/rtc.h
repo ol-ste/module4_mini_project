@@ -1,0 +1,33 @@
+
+#ifndef RTC_H
+#define RTC_H
+
+#include "stm32f4xx_hal.h"
+
+struct RtcTime {
+    int year;
+    int month;
+    int day;
+    int hour;
+    int min;
+    int sec;
+};
+
+class Rtc {
+private:
+    I2C_HandleTypeDef *hi2c;
+
+    bool i2c_reg_read(uint8_t addr, uint8_t reg, uint8_t *buf, uint16_t len);
+    bool i2c_reg_write(uint8_t addr, uint8_t reg, uint8_t *buf, uint16_t len);
+    bool i2c_wait();
+    void i2c_reset();
+
+public:
+    explicit Rtc(I2C_HandleTypeDef *hi2c_value);
+
+    bool init();
+    bool read_time(RtcTime *t);
+    bool set_time(const RtcTime *t);
+};
+
+#endif
