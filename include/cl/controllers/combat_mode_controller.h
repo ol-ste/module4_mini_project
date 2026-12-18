@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cl/event_queue.h"
+#include "cl/logger.h"
 #include "dl/button.h"
 #include "dl/led.h"
 
@@ -15,6 +16,7 @@ private:
     Button     *trigger;
     Led        *action_indicator;
     EventQueue *event_queue;
+    Logger     *logger;
 
     volatile uint32_t action_recognition_time_ms = 0;
     volatile bool     short_action_detected      = false;
@@ -37,7 +39,10 @@ private:
     void set_action_duration(uint32_t ms);
 
 public:
-    CombatModeController(Button *trigger_value, Led *action_indicator_value, EventQueue *event_queue_value);
+    CombatModeController(Button     *trigger_value,
+                         Led        *action_indicator_value,
+                         EventQueue *event_queue_value,
+                         Logger     *logger_value);
 
     void init();
 

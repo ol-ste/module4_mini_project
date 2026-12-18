@@ -18,8 +18,6 @@ int main(void) {
             application_process_next_event();
         }
 
-        printf("spam");
-
         // __disable_irq();
         // if (!application_has_pending_events()) {
         //     __WFI();

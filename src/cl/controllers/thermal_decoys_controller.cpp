@@ -5,8 +5,9 @@
 
 ThermalDecoysController::ThermalDecoysController(Button     *trigger_value,
                                                  Relay      *decoy_value,
-                                                 EventQueue *event_queue_value)
-    : trigger(trigger_value), decoy(decoy_value), event_queue(event_queue_value) {}
+                                                 EventQueue *event_queue_value,
+                                                 Logger     *logger_value)
+    : trigger(trigger_value), decoy(decoy_value), event_queue(event_queue_value), logger(logger_value) {}
 
 void ThermalDecoysController::init() {
     trigger->init();
@@ -47,21 +48,29 @@ void ThermalDecoysController::handle_event(const event_t *e) {
     if (!can_handle_event(e)) {
         return;
     }
+
+    const char *log_msg = "";
     switch (current_state) {
     case ST_TD_IDLE:
         if (EVT_TRG_HELD == e->type) {
+            log_msg = "start firing";
             enter_firing();
         }
         break;
     case ST_TD_FIRING:
         if (EVT_TIMEOUT == e->type) {
             if (0u == actions_left) {
+                log_msg = "start idle";
                 enter_idle();
             } else {
+                log_msg = (actions_left % 2 == 0) ? "reloading" : "firing";
                 continue_fire();
             }
         }
         break;
+    }
+    if (*log_msg != '\0') {
+        logger->log_event(e, log_msg);
     }
 }
 

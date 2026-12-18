@@ -9,16 +9,24 @@
 #include "cl/controllers/thread_detection_controller.h"
 #include "cl/event_queue.h"
 
+#include "cl/logger.h"
 #include "dl/adc_input.h"
 #include "dl/button.h"
 #include "dl/encoder_input.h"
 #include "dl/led.h"
 #include "dl/pwn_output.h"
 #include "dl/relay.h"
+#include "dl/uart_output.h"
 
 #include "stm32f4xx_hal.h"
 
 #include <stdio.h>
+
+UART_HandleTypeDef huart2;
+DMA_HandleTypeDef  hdma_uart2_tx;
+
+static UartOutput uart2_output(&huart2, &hdma_uart2_tx);
+static Logger     logger(&uart2_output);
 
 static EventQueue        event_queue;
 static ADC_HandleTypeDef hadc1;
@@ -26,12 +34,12 @@ static ADC_HandleTypeDef hadc1;
 static TIM_HandleTypeDef thermal_decoys_htim;
 static Button            thermal_decoys_trg(THERMAL_DECOY_TRG_PORT, THERMAL_DECOY_TRG_PIN, 1, THERMAL_DECOY_TRG_IRQN);
 static Relay             thermal_decoy(RELAY_PORT, RELAY_PIN);
-static ThermalDecoysController thermal_decoys_ctrl(&thermal_decoys_trg, &thermal_decoy, &event_queue);
+static ThermalDecoysController thermal_decoys_ctrl(&thermal_decoys_trg, &thermal_decoy, &event_queue, &logger);
 
 static TIM_HandleTypeDef    combat_mode_htim;
 static Button               combat_mode_trg(COMBAT_MODE_TRG_PORT, COMBAT_MODE_TRG_PIN, 2, COMBAT_MODE_TRG_IRQN);
 static Led                  combat_mode_action_indicator(GREEN_LED_PORT, GREEN_LED_PIN);
-static CombatModeController combat_mode_ctrl(&combat_mode_trg, &combat_mode_action_indicator, &event_queue);
+static CombatModeController combat_mode_ctrl(&combat_mode_trg, &combat_mode_action_indicator, &event_queue, &logger);
 
 static ADC_HandleTypeDef        *thread_detection_adc = &hadc1;
 static AdcInput                  thread_detection_sensor(thread_detection_adc,
@@ -40,13 +48,11 @@ static AdcInput                  thread_detection_sensor(thread_detection_adc,
                                                          THREAD_DETECTION_SENSOR_PIN);
 static Led                       low_thread_action_indicator(YELLOW_LED_PORT, YELLOW_LED_PIN);
 static Led                       high_thread_action_indicator(RED_LED_PORT, RED_LED_PIN);
-static ThreadDetectionController thread_detection_ctrl(&thread_detection_sensor,
-                                                       &low_thread_action_indicator,
-                                                       &high_thread_action_indicator,
-                                                       &event_queue);
+static ThreadDetectionController thread_detection_ctrl(
+    &thread_detection_sensor, &low_thread_action_indicator, &high_thread_action_indicator, &event_queue, &logger);
 
 static TIM_HandleTypeDef pwm_htim;
-static AdcInput          engine_sensor(&hadc1, ADC_CHANNEL_2, ENGINE_SENSOR_PORT, ENGINE_SENSOR_PIN);
+static AdcInput          engine_sensor(&hadc1, ADC_CHANNEL_8, ENGINE_SENSOR_PORT, ENGINE_SENSOR_PIN);
 static PwmOutput         engine_output(&pwm_htim, TIM_CHANNEL_2, ENGINE_PORT, ENGINE_PIN, GPIO_AF1_TIM2);
 static EngineController  engine_ctrl(&engine_sensor, &engine_output);
 
@@ -54,7 +60,7 @@ static TIM_HandleTypeDef cannon_encoder_htim;
 static EncoderInput      cannon_encoder(&cannon_encoder_htim, GPIOB, GPIO_PIN_6, GPIO_PIN_7, GPIO_AF2_TIM4);
 static TIM_HandleTypeDef cannon_servo_htim;
 static PwmOutput         cannon_servo(&cannon_servo_htim, TIM_CHANNEL_2, GPIOA, GPIO_PIN_9, GPIO_AF1_TIM1);
-static CannonController  cannon_ctrl(&cannon_encoder, &cannon_servo, &event_queue);
+static CannonController  cannon_ctrl(&cannon_encoder, &cannon_servo, &event_queue, &logger);
 
 static TIM_HandleTypeDef common_htim;
 
@@ -67,7 +73,18 @@ static void clocks_init() {
     __HAL_RCC_GPIOB_CLK_ENABLE();
 }
 
-static void adc_Init(void) {
+static void usb_2_ttl_init() {
+    GPIO_InitTypeDef g = {0};
+
+    g.Pin       = USB_2_TTL_TX_PIN;
+    g.Mode      = GPIO_MODE_AF_PP;
+    g.Pull      = GPIO_PULLUP;
+    g.Speed     = GPIO_SPEED_FREQ_VERY_HIGH;
+    g.Alternate = GPIO_AF7_USART2;
+    HAL_GPIO_Init(USB_2_TTL_PORT, &g);
+}
+
+static void adc_init(void) {
     __HAL_RCC_ADC1_CLK_ENABLE();
 
     hadc1.Instance                   = ADC1;
@@ -85,6 +102,13 @@ static void adc_Init(void) {
     if (HAL_ADC_Init(&hadc1) != HAL_OK) {
         Error_Handler();
     }
+}
+
+static void uart2_dma_init(void) {
+    __HAL_RCC_USART2_CLK_ENABLE();
+    __HAL_RCC_DMA1_CLK_ENABLE();
+
+    uart2_output.init(USART2, DMA1_Stream6, DMA_CHANNEL_4, DMA1_Stream6_IRQn);
 }
 
 // ======================= Base timer init =======================
@@ -130,7 +154,6 @@ static void timers_init() {
     timer_init(&cannon_encoder_htim, TIM4, 1, 65536);
 
     __HAL_RCC_TIM5_CLK_ENABLE();
-
     timer_init(&thermal_decoys_htim, TIM5, 1600, 10);
     timer_start_interrupt(&thermal_decoys_htim, TIM5_IRQn, 1);
 
@@ -160,6 +183,13 @@ void TIM1_BRK_TIM9_IRQHandler(void) {
     HAL_TIM_IRQHandler(&common_htim);
 }
 
+void USART2_IRQHandler(void) {
+    HAL_UART_IRQHandler(&huart2);
+}
+void DMA1_Stream6_IRQHandler(void) {
+    HAL_DMA_IRQHandler(&hdma_uart2_tx);
+}
+
 // ======================= HAL callbacks =======================
 
 void HAL_GPIO_EXTI_Callback(uint16_t pin) {
@@ -185,6 +215,12 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
     }
 }
 
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart) {
+    if (huart->Instance == huart2.Instance) {
+        uart2_output.tx_completed();
+    }
+}
+
 } // extern "C"
 
 // ======================= Public API =======================
@@ -192,7 +228,9 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
 void application_init() {
     clocks_init();
     timers_init();
-    adc_Init();
+    adc_init();
+    usb_2_ttl_init();
+    uart2_dma_init();
 
     thermal_decoys_ctrl.init();
     combat_mode_ctrl.init();

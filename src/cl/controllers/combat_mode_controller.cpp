@@ -2,11 +2,14 @@
 #include "cl/config.h"
 #include "cl/event.h"
 #include "cl/event_queue.h"
+#include "cl/logger.h"
 
 CombatModeController::CombatModeController(Button     *trigger_value,
                                            Led        *action_indicator_value,
-                                           EventQueue *event_queue_value)
-    : trigger(trigger_value), action_indicator(action_indicator_value), event_queue(event_queue_value) {}
+                                           EventQueue *event_queue_value,
+                                           Logger     *logger_value)
+    : trigger(trigger_value), action_indicator(action_indicator_value), event_queue(event_queue_value),
+      logger(logger_value) {}
 
 void CombatModeController::init() {
     trigger->init();
@@ -59,28 +62,36 @@ void CombatModeController::handle_event(const event_t *e) {
     if (!can_handle_event(e)) {
         return;
     }
+    const char *log_msg = "";
     switch (current_state) {
     case ST_CM_IDLE:
         if (EVT_TRG_HELD == e->type) {
+            log_msg = "target locked";
             enter_target_locked();
         }
         break;
     case ST_CM_TARGET_LOCKED:
         if (EVT_TRG_ACTIVATED == e->type) {
+            log_msg = "start firing";
             enter_firing();
         }
         break;
     case ST_CM_FIRING:
         if (EVT_TIMEOUT == e->type) {
             if (0u == actions_left) {
+                log_msg = "start idle";
                 enter_idle();
             } else {
+                log_msg = (actions_left % 2 == 0) ? "reloading" : "firing";
                 continue_fire();
             }
         }
         break;
     default:
         break;
+    }
+    if (*log_msg != '\0') {
+        logger->log_event(e, log_msg);
     }
 }
 

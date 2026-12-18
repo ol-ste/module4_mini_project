@@ -1,8 +1,11 @@
 
 #include "cl/controllers/cannon_controller.h"
 
-CannonController::CannonController(EncoderInput *encoder_value, PwmOutput *servo_value, EventQueue *event_queue_value)
-    : encoder(encoder_value), servo(servo_value), event_queue(event_queue_value) {}
+CannonController::CannonController(EncoderInput *encoder_value,
+                                   PwmOutput    *servo_value,
+                                   EventQueue   *event_queue_value,
+                                   Logger       *logger_value)
+    : encoder(encoder_value), servo(servo_value), event_queue(event_queue_value), logger(logger_value) {}
 
 void CannonController::init() {
     encoder->init();
@@ -34,17 +37,25 @@ void CannonController::handle_event(const event_t *e) {
         return;
     }
 
+    const char *log_msg = "";
     switch (e->type) {
-    case EVT_TRG_HELD:
+    case EVT_TRG_HELD: {
+        log_msg = "cannon locked";
         lock();
         break;
-
-    case EVT_TRG_ACTIVATED:
+    }
+    case EVT_TRG_ACTIVATED: {
+        log_msg = "cannon unlocked";
         unlock();
         break;
+    }
 
     default:
         break;
+    }
+
+    if (*log_msg != '\0') {
+        logger->log_event(e, log_msg);
     }
 }
 

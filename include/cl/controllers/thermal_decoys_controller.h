@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cl/event_queue.h"
+#include "cl/logger.h"
 #include "dl/button.h"
 #include "dl/relay.h"
 
@@ -14,6 +15,7 @@ private:
     Button     *trigger;
     Relay      *decoy;
     EventQueue *event_queue;
+    Logger     *logger;
 
     volatile uint32_t activation_time_ms = 0;
 
@@ -35,7 +37,10 @@ private:
     void set_action_duration(uint32_t ms);
 
 public:
-    ThermalDecoysController(Button *trigger_value, Relay *decoy_value, EventQueue *event_queue_value);
+    ThermalDecoysController(Button     *trigger_value,
+                            Relay      *decoy_value,
+                            EventQueue *event_queue_value,
+                            Logger     *logger_value);
 
     void init();
 

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "cl/event_queue.h"
+#include "cl/logger.h"
 #include "dl/encoder_input.h"
 #include "dl/pwn_output.h"
 
@@ -10,6 +11,7 @@ private:
     EncoderInput *encoder;
     PwmOutput    *servo;
     EventQueue   *event_queue;
+    Logger       *logger;
 
     bool is_locked = false;
 
@@ -28,7 +30,10 @@ private:
     void update_servo();
 
 public:
-    CannonController(EncoderInput *encoder_value, PwmOutput *servo_value, EventQueue *event_queue_value);
+    CannonController(EncoderInput *encoder_value,
+                     PwmOutput    *servo_value,
+                     EventQueue   *event_queue_value,
+                     Logger       *logger_value);
 
     void init();
 

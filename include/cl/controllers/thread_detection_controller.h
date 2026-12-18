@@ -2,6 +2,7 @@
 
 #include "cl/event_queue.h"
 #include "cl/filters/moving_average.h"
+#include "cl/logger.h"
 #include "dl/adc_input.h"
 #include "dl/led.h"
 
@@ -18,6 +19,7 @@ private:
     Led          *high_thread_indicator;
     EventQueue   *event_queue;
     MovingAverage filter;
+    Logger       *logger;
 
     const uint16_t LOW_THREAD_THRESHOLD  = 3500;
     const uint16_t HIGH_THREAD_THRESHOLD = 3800;
@@ -39,7 +41,8 @@ public:
     ThreadDetectionController(AdcInput   *sensor_value,
                               Led        *low_thread_indicator_value,
                               Led        *high_thread_indicator_value,
-                              EventQueue *event_queue_value);
+                              EventQueue *event_queue_value,
+                              Logger     *logger_value);
 
     void init();
 
