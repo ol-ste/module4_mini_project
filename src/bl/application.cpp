@@ -75,6 +75,11 @@ extern "C" void Error_Handler(void);
 static void clocks_init() {
     __HAL_RCC_GPIOA_CLK_ENABLE();
     __HAL_RCC_GPIOB_CLK_ENABLE();
+    __HAL_RCC_I2C1_CLK_ENABLE();
+    __HAL_RCC_ADC1_CLK_ENABLE();
+    __HAL_RCC_DMA2_CLK_ENABLE();
+    __HAL_RCC_USART2_CLK_ENABLE();
+    __HAL_RCC_DMA1_CLK_ENABLE();
 }
 
 static void usb_2_ttl_init() {
@@ -101,8 +106,6 @@ static void add_channel(uint32_t channel, uint32_t rank) {
 }
 
 static void adc_init() {
-    __HAL_RCC_ADC1_CLK_ENABLE();
-
     hadc1.Instance                   = ADC1;
     hadc1.Init.ClockPrescaler        = ADC_CLOCK_SYNC_PCLK_DIV4;
     hadc1.Init.Resolution            = ADC_RESOLUTION_12B;
@@ -126,8 +129,6 @@ static void adc_init() {
 }
 
 static void adc_dma_init() {
-    __HAL_RCC_DMA2_CLK_ENABLE();
-
     hdma_adc1.Instance                 = DMA2_Stream0;
     hdma_adc1.Init.Channel             = DMA_CHANNEL_0;
     hdma_adc1.Init.Direction           = DMA_PERIPH_TO_MEMORY;
@@ -154,9 +155,6 @@ static void adc_dma_init() {
 }
 
 static void uart2_dma_init(void) {
-    __HAL_RCC_USART2_CLK_ENABLE();
-    __HAL_RCC_DMA1_CLK_ENABLE();
-
     rtc.init();
     uart2_output.init(USART2, DMA1_Stream6, DMA_CHANNEL_4, DMA1_Stream6_IRQn);
 }
@@ -248,6 +246,21 @@ void I2C1_ER_IRQHandler(void) {
 void I2C1_EV_IRQHandler(void) {
     HAL_I2C_EV_IRQHandler(&hi2c1);
 }
+void HAL_I2C_MemRxCpltCallback(I2C_HandleTypeDef *hi2c) {
+    if (hi2c == &hi2c1) {
+        rtc.on_read_complete();
+    }
+}
+void HAL_I2C_MemTxCpltCallback(I2C_HandleTypeDef *hi2c) {
+    if (hi2c == &hi2c1) {
+        rtc.on_write_complete();
+    }
+}
+void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *hi2c) {
+    if (hi2c == &hi2c1) {
+        rtc.on_read_error();
+    }
+}
 
 // ======================= HAL callbacks =======================
 
@@ -272,6 +285,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
         engine_ctrl.handle_timer_tick();
         cannon_ctrl.handle_timer_tick();
     }
+    rtc.request_time();
 }
 
 void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart) {
@@ -299,9 +313,7 @@ void application_init() {
     cannon_ctrl.init();
 
     // RtcTime initial_time = {2026, 12, 19, 00, 49, 30};
-    // if (!rtc.set_time(&initial_time)) {
-    //     Error_Handler();
-    // }
+    // rtc.set_time(&initial_time);
 }
 
 bool application_has_pending_events() {

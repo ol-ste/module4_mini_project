@@ -1,4 +1,3 @@
-
 #include "dl/rtc.h"
 
 #define RTC_ADDR    0x68
@@ -6,8 +5,7 @@
 
 enum I2C_State { I2C_IDLE, I2C_BUSY, I2C_DONE, I2C_ERROR };
 
-static volatile I2C_State i2c_state      = I2C_IDLE;
-static I2C_HandleTypeDef *rtc_i2c_handle = nullptr;
+static volatile I2C_State i2c_state = I2C_IDLE;
 
 static uint8_t bcd2bin(uint8_t value) {
     return ((value >> 4) * 10) + (value & 0x0F);
@@ -17,12 +15,9 @@ static uint8_t bin2bcd(int value) {
     return ((value / 10) << 4) | (value % 10);
 }
 
-Rtc::Rtc(I2C_HandleTypeDef *hi2c_value) : hi2c(hi2c_value) {}
+Rtc::Rtc(I2C_HandleTypeDef *hi2c_value) : hi2c(hi2c_value), read_pending(false), read_ready(false) {}
 
 bool Rtc::init() {
-    __HAL_RCC_GPIOB_CLK_ENABLE();
-    __HAL_RCC_I2C1_CLK_ENABLE();
-
     GPIO_InitTypeDef gpio = {};
 
     gpio.Pin       = GPIO_PIN_8 | GPIO_PIN_9;
@@ -46,8 +41,6 @@ bool Rtc::init() {
     if (HAL_I2C_Init(hi2c) != HAL_OK) {
         return false;
     }
-
-    rtc_i2c_handle = hi2c;
 
     HAL_NVIC_SetPriority(I2C1_EV_IRQn, 5, 0);
     HAL_NVIC_EnableIRQ(I2C1_EV_IRQn);
@@ -79,11 +72,11 @@ bool Rtc::i2c_reg_read(uint8_t addr, uint8_t reg, uint8_t *buf, uint16_t len) {
     i2c_state = I2C_BUSY;
 
     if (HAL_I2C_Mem_Read_IT(hi2c, (uint16_t)(addr << 1), reg, I2C_MEMADD_SIZE_8BIT, buf, len) != HAL_OK) {
-        i2c_reset();
+        i2c_state = I2C_IDLE;
         return false;
     }
 
-    return i2c_wait();
+    return true;
 }
 
 bool Rtc::i2c_reg_write(uint8_t addr, uint8_t reg, uint8_t *buf, uint16_t len) {
@@ -97,25 +90,39 @@ bool Rtc::i2c_reg_write(uint8_t addr, uint8_t reg, uint8_t *buf, uint16_t len) {
     return i2c_wait();
 }
 
-bool Rtc::read_time(RtcTime *t) {
-    uint8_t r[7];
-
-    if (!i2c_reg_read(RTC_ADDR, 0x00, r, sizeof(r))) {
+bool Rtc::request_time() {
+    if (read_pending) {
         return false;
     }
 
-    t->sec   = bcd2bin(r[0] & 0x7F);
-    t->min   = bcd2bin(r[1] & 0x7F);
-    t->hour  = bcd2bin(r[2] & 0x3F);
-    t->day   = bcd2bin(r[4] & 0x3F);
-    t->month = bcd2bin(r[5] & 0x1F);
-    t->year  = 2000 + bcd2bin(r[6]);
+    read_pending = true;
+    read_ready   = false;
+
+    if (!i2c_reg_read(RTC_ADDR, 0x00, rx_buffer, sizeof(rx_buffer))) {
+        read_pending = false;
+        return false;
+    }
+
+    return true;
+}
+
+bool Rtc::get_time(RtcTime *t) {
+    if (!read_ready) {
+        return false;
+    }
+
+    t->sec   = bcd2bin(rx_buffer[0] & 0x7F);
+    t->min   = bcd2bin(rx_buffer[1] & 0x7F);
+    t->hour  = bcd2bin(rx_buffer[2] & 0x3F);
+    t->day   = bcd2bin(rx_buffer[4] & 0x3F);
+    t->month = bcd2bin(rx_buffer[5] & 0x1F);
+    t->year  = 2000 + bcd2bin(rx_buffer[6]);
 
     return true;
 }
 
 bool Rtc::set_time(const RtcTime *t) {
-    if (t == nullptr || t->year < 2000 || t->year > 2099 || t->month < 1 || t->month > 12 || t->day < 1 ||
+    if (read_pending || t->year < 2000 || t->year > 2099 || t->month < 1 || t->month > 12 || t->day < 1 ||
         t->day > 31 || t->hour < 0 || t->hour > 23 || t->min < 0 || t->min > 59 || t->sec < 0 || t->sec > 59) {
         return false;
     }
@@ -139,27 +146,27 @@ bool Rtc::set_time(const RtcTime *t) {
     return i2c_reg_write(RTC_ADDR, 0x0F, &status, 1);
 }
 
+void Rtc::on_read_complete() {
+    read_pending = false;
+    read_ready   = true;
+
+    i2c_state = I2C_IDLE;
+}
+
+void Rtc::on_write_complete() {
+    i2c_state = I2C_DONE;
+}
+
+void Rtc::on_read_error() {
+    read_pending = false;
+    read_ready   = false;
+
+    i2c_state = I2C_ERROR;
+}
+
 void Rtc::i2c_reset() {
     HAL_I2C_DeInit(hi2c);
     HAL_I2C_Init(hi2c);
 
     i2c_state = I2C_IDLE;
-}
-
-extern "C" void HAL_I2C_MemRxCpltCallback(I2C_HandleTypeDef *hi2c) {
-    if (hi2c == rtc_i2c_handle) {
-        i2c_state = I2C_DONE;
-    }
-}
-
-extern "C" void HAL_I2C_MemTxCpltCallback(I2C_HandleTypeDef *hi2c) {
-    if (hi2c == rtc_i2c_handle) {
-        i2c_state = I2C_DONE;
-    }
-}
-
-extern "C" void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *hi2c) {
-    if (hi2c == rtc_i2c_handle) {
-        i2c_state = I2C_ERROR;
-    }
 }
