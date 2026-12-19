@@ -246,6 +246,9 @@ void I2C1_ER_IRQHandler(void) {
 void I2C1_EV_IRQHandler(void) {
     HAL_I2C_EV_IRQHandler(&hi2c1);
 }
+
+// ======================= HAL callbacks =======================
+
 void HAL_I2C_MemRxCpltCallback(I2C_HandleTypeDef *hi2c) {
     if (hi2c == &hi2c1) {
         rtc.on_read_complete();
@@ -261,8 +264,6 @@ void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *hi2c) {
         rtc.on_read_error();
     }
 }
-
-// ======================= HAL callbacks =======================
 
 void HAL_GPIO_EXTI_Callback(uint16_t pin) {
     if (thermal_decoys_ctrl.can_handle_trigger(pin)) {
