@@ -30,7 +30,7 @@ public:
 
     Rtc(I2C_HandleTypeDef *hi2c_value);
 
-    bool init();
+    bool init(GPIO_TypeDef *port, uint32_t pin_scl, uint32_t pin_sda);
     bool request_time();
     bool get_time(RtcTime *t);
     bool set_time(const RtcTime *t);

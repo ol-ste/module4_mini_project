@@ -56,7 +56,7 @@ void ThreadDetectionController::handle_event(const event_t *e) {
         break;
     case ST_THD_LOW_THREAD_DETECTED:
         if (thermalDecoyFired) {
-            log_msg = "thread detector:start idle";
+            log_msg = "[THREAD_DETECTION_CTRL] => start idle";
             enter_idle();
         } else if (EVT_TIMEOUT == e->type) {
             continue_low_thread_indicating();
@@ -67,7 +67,7 @@ void ThreadDetectionController::handle_event(const event_t *e) {
         break;
     case ST_THD_HIGH_THREAD_DETECTED:
         if (thermalDecoyFired) {
-            log_msg = "thread detector:start idle";
+            log_msg = "[THREAD_DETECTION_CTRL] => start idle";
             enter_idle();
         }
         break;

@@ -17,16 +17,16 @@ static uint8_t bin2bcd(int value) {
 
 Rtc::Rtc(I2C_HandleTypeDef *hi2c_value) : hi2c(hi2c_value), read_pending(false), read_ready(false) {}
 
-bool Rtc::init() {
+bool Rtc::init(GPIO_TypeDef *port, uint32_t pin_scl, uint32_t pin_sda) {
     GPIO_InitTypeDef gpio = {};
 
-    gpio.Pin       = GPIO_PIN_8 | GPIO_PIN_9;
+    gpio.Pin       = pin_scl | pin_sda;
     gpio.Mode      = GPIO_MODE_AF_OD;
     gpio.Pull      = GPIO_PULLUP;
     gpio.Speed     = GPIO_SPEED_FREQ_VERY_HIGH;
     gpio.Alternate = GPIO_AF4_I2C1;
 
-    HAL_GPIO_Init(GPIOB, &gpio);
+    HAL_GPIO_Init(port, &gpio);
 
     hi2c->Instance             = I2C1;
     hi2c->Init.ClockSpeed      = 400000;

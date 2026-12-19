@@ -40,12 +40,12 @@ void CannonController::handle_event(const event_t *e) {
     const char *log_msg = "";
     switch (e->type) {
     case EVT_TRG_HELD: {
-        log_msg = "cannon locked";
+        log_msg = "[CANNON_CTRL] => cannon locked";
         lock();
         break;
     }
     case EVT_TRG_ACTIVATED: {
-        log_msg = "cannon unlocked";
+        log_msg = "[CANNON_CTRL] => cannon unlocked";
         unlock();
         break;
     }

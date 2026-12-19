@@ -155,7 +155,7 @@ static void adc_dma_init() {
 }
 
 static void uart2_dma_init(void) {
-    rtc.init();
+    rtc.init(RTC_PORT, RTC_PIN_SCL, RTC_PIN_SDA);
     uart2_output.init(USART2, DMA1_Stream6, DMA_CHANNEL_4, DMA1_Stream6_IRQn);
 }
 
