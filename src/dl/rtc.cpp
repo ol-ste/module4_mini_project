@@ -158,8 +158,9 @@ void Rtc::on_write_complete() {
 
 void Rtc::on_read_error() {
     read_pending = false;
+    i2c_state    = I2C_ERROR;
 
-    i2c_state = I2C_ERROR;
+    i2c_reset();
 }
 
 void Rtc::i2c_reset() {

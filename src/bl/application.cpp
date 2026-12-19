@@ -284,8 +284,8 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
         thread_detection_ctrl.handle_timer_tick();
         engine_ctrl.handle_timer_tick();
         cannon_ctrl.handle_timer_tick();
+        rtc.request_time();
     }
-    rtc.request_time();
 }
 
 void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart) {
